@@ -312,7 +312,7 @@ function chart(s){
 function dashHtml(d){
   var fin=d.saldo!==undefined,b=d.baglog,h='';
   if(fin)h+='<div class="grid hero"><div class="saldo"><span>Saldo kas</span><strong>'+rp(d.saldo)+'</strong><dl><div><dt>Pemasukan</dt><dd>'+rp(d.masuk)+'</dd></div><div><dt>Belanja bahan baku</dt><dd>'+rp(d.pengBahan)+'</dd></div><div><dt>Operasional</dt><dd>'+rp(d.pengOps)+'</dd></div></dl><small>Saldo awal + penjualan lunas − belanja bahan baku − operasional</small></div><div class="card"><h3>Pemasukan dan pengeluaran, 6 bulan terakhir</h3>'+chart(d.series)+'</div></div>';
-  var st=[['Baglog aktif',num(b.aktif,0)],['Panen bulan ini',num(d.panenBulan)+' kg'],['Stok jamur segar',num(d.stokSegar)+' kg'],['Estimasi sisa panen',num(b.sisa)+' kg']];
+  var st=[['Baglog aktif',num(b.aktif,0)],['Panen bulan ini',num(d.panenBulan)+' kg'],['Panen tidak terjual',num(d.stokSegar)+' kg'],['Estimasi sisa panen',num(b.sisa)+' kg']];
   if(fin){st.splice(1,0,['Penjualan bulan ini',rp(d.penjualanBulan)]);st.push(['Piutang (belum lunas)',rp(d.piutang)])}
   h+='<div class="stats">'+st.map(function(x){return '<div class="stat"><span>'+x[0]+'</span><strong>'+x[1]+'</strong></div>'}).join('')+'</div>';
   var f=b.fase,tot=(f.Inkubasi+f.Produktif+f['Lewat masa']+f.Selesai)||1;
@@ -333,8 +333,8 @@ function hargaCfg(k){var v=+(ST.cfg&&ST.cfg[k])||0;return v>0?v:''}
 VIEWS.pj=async function(){
   var t=ST.tab.pj,body,sale=(t==='jamur'||t==='baglog');
   if(ST.lastPj!==t){ST.sel={};ST.lastPj=t}
-  if(sale)body=pjRekap(t);else if(t==='panen')body=await panenForm();else body=await panenRekap();
-  $('#view').innerHTML=tabs('pj',[['jamur','Jamur tiram'],['baglog','Baglog'],['panen','Catat panen'],['rekapPanen','Rekap panen']])+body;
+  if(sale)body=pjRekap(t);else body=await panenRekap();
+  $('#view').innerHTML=tabs('pj',[['jamur','Jamur tiram'],['baglog','Baglog'],['rekapPanen','Rekap panen']])+body;
   if(sale)updBar();
 };
 function pjMode(kind,m){ST.mode[kind]=m;go('pj')}
@@ -449,18 +449,23 @@ async function showNota(rows){
   }catch(e){toast('Gagal membuat nota: '+e.message,true)}finally{busy(0)}
 }
 
-/* Panen */
-async function panenForm(){
-  var bg=DB.baglog,opts=[['','— tanpa batch —']].concat(bg.filter(function(b){return b.fase!=='Selesai'}).map(function(b){return [b.Kode,b.Kode+' ('+b.fase+')']}));
-  return '<div class="card" id="pnf"><div class="frm">'+fld('Tanggal panen','Tanggal',today(),{type:'date'})+fld('Batch baglog','Batch','',{type:'select',opts:opts})+fld('Berat (kg)','Berat','',{type:'number',attr:'step="any" min="0" inputmode="decimal"'})+fld('Grade','Grade','A',{type:'select',opts:['A','B','C']})+fld('Catatan','Catatan','',{cls:'all'})+'</div><div class="ft" style="display:flex;justify-content:flex-end;margin-top:14px"><button class="btn pri" onclick="savePn()">Simpan panen</button></div></div>';
-}
-function savePn(){act(api('savePanen',fdata($('#pnf'))),'Panen tersimpan',function(){go('pj')})}
+/* Rekap panen = jamur terjual (otomatis dari penjualan) + tambahan manual */
+function isJamurKg(r){return r.Produk!=='Baglog'&&String(r.Satuan).toLowerCase()==='kg'}
 async function panenRekap(){
-  var rows=inMon('pn',DB.panen),per={};
-  rows.forEach(function(r){var k=r.Batch||'(tanpa batch)';per[k]=(per[k]||0)+r.Berat});
-  return monthBar('pn')+'<div class="chips"><div class="chip">Total panen<b>'+num(sumOf(rows,'Berat'))+' kg</b></div>'+Object.keys(per).map(function(k){return '<div class="chip">'+esc(k)+'<b>'+num(per[k])+' kg</b></div>'}).join('')+'</div>'+
-  (rows.length?'<div class="tw"><table><thead><tr><th>Tanggal</th><th>Batch</th><th class="n">Berat (kg)</th><th>Grade</th><th>Catatan</th>'+(isAdmin()?'<th></th>':'')+'</tr></thead><tbody>'+rows.map(function(r){return '<tr><td>'+fd(r.Tanggal)+'</td><td>'+esc(r.Batch||'-')+'</td><td class="n">'+num(r.Berat,2)+'</td><td>'+esc(r.Grade)+'</td><td>'+esc(r.Catatan)+'</td>'+(isAdmin()?'<td><button class="btn sm warn" aria-label="Hapus" onclick="delRow(\'Panen\',\''+r.ID+'\')">'+I('trash')+'</button></td>':'')+'</tr>'}).join('')+'</tbody></table></div>':'<div class="card empty">Belum ada data panen pada periode ini.</div>');
+  var man=inMon('pn',DB.panen),sal=inMon('pn',DB.penjualan).filter(isJamurKg),list=[],per={};
+  sal.forEach(function(r){list.push({T:r.Tanggal,src:'Penjualan',jenis:r.Produk,ket:r.Pelanggan,kg:r.Qty});per[r.Produk]=(per[r.Produk]||0)+r.Qty});
+  man.forEach(function(r){list.push({T:r.Tanggal,src:'Tambahan',jenis:r.Batch?'Batch '+r.Batch:'-',ket:r.Catatan,kg:r.Berat,id:r.ID})});
+  list.sort(function(a,b){return a.T<b.T?1:a.T>b.T?-1:0});
+  var kSal=sumOf(sal,'Qty'),kMan=sumOf(man,'Berat');
+  return monthBar('pn','<button class="btn pri" onclick="panenModal()">'+I('plus')+' Tambah rekap</button>')+
+  '<div class="chips"><div class="chip">Total panen<b>'+num(kSal+kMan)+' kg</b></div><div class="chip">Dari penjualan<b>'+num(kSal)+' kg</b></div><div class="chip">Tambahan (tidak terjual)<b>'+num(kMan)+' kg</b></div>'+Object.keys(per).map(function(k){return '<div class="chip">'+esc(k)+'<b>'+num(per[k])+' kg</b></div>'}).join('')+'</div>'+
+  (list.length?'<div class="tw"><table><thead><tr><th>Tanggal</th><th>Sumber</th><th>Jenis / batch</th><th>Keterangan</th><th class="n">Jumlah (kg)</th>'+(isAdmin()?'<th></th>':'')+'</tr></thead><tbody>'+list.map(function(r){return '<tr><td>'+fd(r.T)+'</td><td><span class="pill '+(r.src==='Penjualan'?'p-ok':'p-warn')+'">'+r.src+'</span></td><td>'+esc(r.jenis)+'</td><td>'+esc(r.ket||'-')+'</td><td class="n">'+num(r.kg,2)+'</td>'+(isAdmin()?'<td>'+(r.id?'<button class="btn sm warn" aria-label="Hapus" onclick="delRow(\'Panen\',\''+r.id+'\')">'+I('trash')+'</button>':'')+'</td>':'')+'</tr>'}).join('')+'</tbody></table></div><p class="note">Baris "Penjualan" otomatis dari menu Jamur tiram. Gunakan Tambah rekap untuk panen yang tidak masuk penjualan (dikonsumsi, dibagikan, rusak, dll).</p>':'<div class="card empty">Belum ada data panen pada periode ini.</div>');
 }
+function panenModal(){
+  var opts=[['','— tanpa batch —']].concat(DB.baglog.filter(function(b){return b.fase!=='Selesai'}).map(function(b){return [b.Kode,b.Kode+' ('+b.fase+')']}));
+  openModal('Tambah rekap panen','<div class="frm" id="pnf">'+fld('Tanggal','Tanggal',today(),{type:'date'})+fld('Jumlah (kg)','Berat','',{type:'number',attr:'step="any" min="0" inputmode="decimal"'})+fld('Batch baglog (opsional)','Batch','',{type:'select',opts:opts})+fld('Keterangan','Catatan','',{attr:'placeholder="mis. dikonsumsi, dibagikan"'})+'</div>','<button class="btn" onclick="closeModal()">Batal</button><button class="btn pri" onclick="savePn()">Simpan</button>');
+}
+function savePn(){act(api('savePanen',fdata($('#pnf'))),'Rekap panen tersimpan',function(){closeModal();go('pj')})}
 function delRow(name,id){if(confirm('Hapus data ini?'))act(api('delete'+name,{id:id}),'Data dihapus',function(){go(ST.view)})}
 
 /* ===== Baglog ===== */
@@ -537,16 +542,16 @@ async function runLp(){
 function lapLocal(dari,sampai){
   var d=dari||'0000-00-00',e=sampai||'9999-99-99',inR=function(r){return r.Tanggal>=d&&r.Tanggal<=e};
   var pj=DB.penjualan.filter(inR),bl=DB.belanja.filter(inR),op=DB.ops.filter(inR),pn=DB.panen.filter(inR);
-  var lunas=0,piut=0,perProduk={},notas={},perOps={},perBahan={},perBulan={};
+  var kgJual=0,lunas=0,piut=0,perProduk={},notas={},perOps={},perBahan={},perBulan={};
   var bln=function(t){return perBulan[t]||(perBulan[t]={m:t,masuk:0,belanja:0,ops:0,panen:0})};
   pj.forEach(function(r){
     if(r.Status==='Lunas'){lunas+=r.Subtotal;bln(r.Tanggal.substring(0,7)).masuk+=r.Subtotal}else piut+=r.Subtotal;
-    var p=perProduk[r.Produk]||(perProduk[r.Produk]={produk:r.Produk,satuan:r.Satuan,qty:0,total:0});p.qty+=r.Qty;p.total+=r.Subtotal;if(r.NoNota)notas[r.NoNota]=1});
+    var p=perProduk[r.Produk]||(perProduk[r.Produk]={produk:r.Produk,satuan:r.Satuan,qty:0,total:0});p.qty+=r.Qty;p.total+=r.Subtotal;if(r.NoNota)notas[r.NoNota]=1;if(isJamurKg(r)){kgJual+=r.Qty;bln(r.Tanggal.substring(0,7)).panen+=r.Qty}});
   bl.forEach(function(r){bln(r.Tanggal.substring(0,7)).belanja+=r.Total;var b=perBahan[r.Nama]||(perBahan[r.Nama]={nama:r.Nama,qty:0,total:0});b.qty+=r.Qty;b.total+=r.Total});
   op.forEach(function(r){bln(r.Tanggal.substring(0,7)).ops+=r.Jumlah;var o=perOps[r.Kategori]||(perOps[r.Kategori]={kategori:r.Kategori,total:0});o.total+=r.Jumlah});
   pn.forEach(function(r){bln(r.Tanggal.substring(0,7)).panen+=r.Berat});
   var belanja=sumOf(bl,'Total'),ops=sumOf(op,'Jumlah'),vals=function(o){return Object.keys(o).map(function(k){return o[k]})};
-  return {dari:dari,sampai:sampai,pendapatan:lunas,piutang:piut,belanja:belanja,ops:ops,laba:lunas-belanja-ops,jumlahNota:Object.keys(notas).length,panen:sumOf(pn,'Berat'),
+  return {dari:dari,sampai:sampai,pendapatan:lunas,piutang:piut,belanja:belanja,ops:ops,laba:lunas-belanja-ops,jumlahNota:Object.keys(notas).length,panen:sumOf(pn,'Berat')+kgJual,
     perProduk:vals(perProduk),perOps:vals(perOps),perBahan:vals(perBahan),perBulan:vals(perBulan).sort(function(a,b){return a.m<b.m?-1:1}),
     penjualan:pj,belanjaList:bl,opsList:op,panenList:pn};
 }
@@ -591,20 +596,39 @@ async function pickImg(inp,key,w,h,png){
 function clearImg(key){NEW[key]='';$('#pv_'+key).innerHTML='<span class="note">Gambar akan dihapus saat disimpan.</span>'}
 VIEWS.st=async function(){
   NEW={};var c=DB.cfg,users=DB.users;ST.cfg=c;ST.cache.users=users;
-  $('#view').innerHTML='<div class="card" id="stf"><h3>Identitas aplikasi</h3><div class="frm">'+fld('Judul aplikasi','judul',c.judul)+fld('Sub judul','subjudul',c.subjudul)+fld('Teks banner (halaman login)','banner_teks',c.banner_teks,{cls:'w2'})+
-  '<div class="f"><span>Logo (otomatis diperkecil)</span><input type="file" accept="image/*" onchange="pickImg(this,\'logo\',192,192,true)"><div id="pv_logo">'+(c.logo?'<img class="imgprev" src="'+c.logo+'" alt="Logo">':'')+'</div><button class="btn sm" type="button" onclick="clearImg(\'logo\')">Hapus logo</button></div>'+
-  '<div class="f w2"><span>Gambar banner (opsional)</span><input type="file" accept="image/*" onchange="pickImg(this,\'banner\',1000,320,false)"><div id="pv_banner">'+(c.banner?'<img class="imgprev" src="'+c.banner+'" alt="Banner">':'')+'</div><button class="btn sm" type="button" onclick="clearImg(\'banner\')">Hapus banner</button></div>'+
-  fld('Tampilkan saldo di halaman login','tampil_saldo',c.tampil_saldo,{type:'select',opts:[['ya','Ya'],['tidak','Tidak (sembunyikan data keuangan)']]})+'</div>'+
-  '<h3 style="margin-top:20px">Data usaha &amp; nota</h3><div class="frm">'+fld('Alamat','alamat',c.alamat,{cls:'w2'})+fld('Telepon','telepon',c.telepon)+fld('Teks kaki nota','footer_nota',c.footer_nota,{cls:'w2'})+'</div>'+
-  '<h3 style="margin-top:20px">Harga jual (terisi otomatis di form penjualan)</h3><div class="frm">'+fld('Tiram putih ecer (Rp/kg)','harga_tiram_putih_ecer',c.harga_tiram_putih_ecer,{type:'number'})+fld('Tiram coklat ecer (Rp/kg)','harga_tiram_coklat_ecer',c.harga_tiram_coklat_ecer,{type:'number'})+fld('Tiram putih pengepul (Rp/kg)','harga_tiram_putih_pengepul',c.harga_tiram_putih_pengepul,{type:'number'})+fld('Tiram coklat pengepul (Rp/kg)','harga_tiram_coklat_pengepul',c.harga_tiram_coklat_pengepul,{type:'number'})+fld('Baglog (Rp/pcs)','harga_baglog',c.harga_baglog,{type:'number'})+'</div>'+
-  '<h3 style="margin-top:20px">Parameter produksi &amp; keuangan</h3><div class="frm">'+fld('Masa inkubasi (hari)','masa_inkubasi',c.masa_inkubasi,{type:'number'})+fld('Masa produktif (hari)','masa_produktif',c.masa_produktif,{type:'number'})+fld('Hasil total per baglog (kg)','hasil_baglog',c.hasil_baglog,{type:'number',attr:'step="any"'})+fld('Harga jamur segar default (Rp/kg)','harga_default',c.harga_default,{type:'number'})+fld('Saldo awal kas (Rp)','saldo_awal',c.saldo_awal,{type:'number'})+fld('Daftar produk (pisahkan koma)','produk',c.produk,{cls:'w2'})+'</div>'+
-  '<div style="display:flex;justify-content:flex-end;margin-top:16px"><button class="btn pri" onclick="saveSt()">Simpan pengaturan</button></div></div><br>'+
+  $('#view').innerHTML=stList(c)+'<br>'+
   '<div class="row"><h3 style="margin:0">Pengguna</h3><button class="btn pri" onclick="userModal()">'+I('plus')+' Tambah pengguna</button></div><div class="tw"><table><thead><tr><th>Username</th><th>Nama</th><th>Peran</th><th>Status</th><th></th></tr></thead><tbody>'+users.map(function(u,i){return '<tr><td>'+esc(u.Username)+'</td><td>'+esc(u.Nama)+'</td><td>'+(u.Role==='admin'?'Admin':'Staf')+'</td><td><span class="pill '+(u.Aktif==='tidak'?'p-mute':'p-ok')+'">'+(u.Aktif==='tidak'?'Nonaktif':'Aktif')+'</span></td><td><button class="btn sm" aria-label="Ubah" onclick="userModal('+i+')">'+I('edit')+'</button></td></tr>'}).join('')+'</tbody></table></div><p class="note">Admin dapat mengubah pengaturan dan menghapus data. Staf hanya dapat mencatat dan melihat.</p>';
 };
-function saveSt(){
-  var d=fdata($('#stf'));delete d[''];
-  ['logo','banner'].forEach(function(k){if(NEW[k]!==undefined)d[k]=NEW[k]});
-  act(api('saveSettings',d),'Pengaturan disimpan',function(c){ST.cfg=c;return api('publicInfo').then(function(p){ST.pub=p});}).then(function(){renderShell();go('st')});
+var SETDEF=[
+ ['Identitas aplikasi',[['judul','Judul aplikasi'],['subjudul','Sub judul'],['banner_teks','Teks banner (halaman login)'],['logo','Logo','img',192,192,true],['banner','Gambar banner','img',1000,320,false],['tampil_saldo','Tampilkan saldo di halaman login','sel',[['ya','Ya'],['tidak','Tidak (sembunyikan data keuangan)']]]]],
+ ['Data usaha & nota',[['alamat','Alamat'],['telepon','Telepon'],['footer_nota','Teks kaki nota']]],
+ ['Harga jual',[['harga_tiram_putih_ecer','Tiram putih ecer (Rp/kg)','rp'],['harga_tiram_coklat_ecer','Tiram coklat ecer (Rp/kg)','rp'],['harga_tiram_putih_pengepul','Tiram putih pengepul (Rp/kg)','rp'],['harga_tiram_coklat_pengepul','Tiram coklat pengepul (Rp/kg)','rp'],['harga_baglog','Baglog (Rp/pcs)','rp']]],
+ ['Parameter produksi & keuangan',[['masa_inkubasi','Masa inkubasi (hari)','num'],['masa_produktif','Masa produktif (hari)','num'],['hasil_baglog','Hasil total per baglog (kg)','num'],['harga_default','Harga jamur segar default (Rp/kg)','rp'],['saldo_awal','Saldo awal kas (Rp)','rp'],['produk','Daftar produk (pisahkan koma)']]]
+];
+function setItem(k){var r=null;SETDEF.forEach(function(g){g[1].forEach(function(x){if(x[0]===k)r=x})});return r}
+function stList(c){
+  return SETDEF.map(function(g){
+    return '<h3 style="margin:18px 0 8px">'+esc(g[0])+'</h3><div class="tw"><table><thead><tr><th>Pengaturan</th><th>Isi</th><th></th></tr></thead><tbody>'+g[1].map(function(x){
+      var v=c[x[0]],t=x[2],show;
+      if(t==='img')show=v?'<img class="imgprev" src="'+v+'" alt="">':'<span class="note">Belum ada</span>';
+      else if(t==='sel')show=esc((x[3].filter(function(o){return o[0]===v})[0]||[0,v])[1]);
+      else if(t==='rp')show=rp(v);
+      else if(t==='num')show=num(v,2);
+      else show=v?esc(v):'<span class="note">Kosong</span>';
+      return '<tr><td>'+esc(x[1])+'</td><td>'+show+'</td><td><button class="btn sm" aria-label="Edit '+esc(x[1])+'" onclick="stEdit(\''+x[0]+'\')">'+I('edit')+' Edit</button></td></tr>'}).join('')+'</tbody></table></div>'}).join('');
+}
+function stEdit(k){
+  var x=setItem(k),v=ST.cfg[k],t=x[2],f;NEW={};
+  if(t==='img')f='<div class="f"><span>'+esc(x[1])+' (otomatis diperkecil)</span><input type="file" accept="image/*" onchange="pickImg(this,\''+k+'\','+x[3]+','+x[4]+','+x[5]+')"><div id="pv_'+k+'">'+(v?'<img class="imgprev" src="'+v+'" alt="">':'')+'</div><button class="btn sm" type="button" onclick="clearImg(\''+k+'\')">Hapus gambar</button></div>';
+  else if(t==='sel')f=fld(x[1],'v',v,{type:'select',opts:x[3]});
+  else if(t==='rp'||t==='num')f=fld(x[1],'v',v,{type:'number',attr:'step="any" min="0"'});
+  else f=fld(x[1],'v',v);
+  openModal('Edit pengaturan','<div class="frm" style="grid-template-columns:1fr" id="stm">'+f+'</div>','<button class="btn" onclick="closeModal()">Batal</button><button class="btn pri" onclick="stSave(\''+k+'\')">Simpan</button>');
+}
+function stSave(k){
+  var x=setItem(k),o={};
+  if(x[2]==='img'){if(NEW[k]===undefined)return closeModal();o[k]=NEW[k]}else o[k]=fdata($('#stm')).v;
+  act(api('saveSettings',o),'Pengaturan disimpan',function(c){ST.cfg=c;return api('publicInfo').then(function(p){ST.pub=p;closeModal(function(){renderShell();go('st')})})});
 }
 function userModal(i){
   var u=i==null?{Username:'',Nama:'',Role:'staf',Aktif:'ya'}:ST.cache.users[i];
@@ -612,7 +636,7 @@ function userModal(i){
 }
 
 /* ===== Router (tombol back browser) ===== */
-var TABS={pj:['jamur','baglog','panen','rekapPanen'],bh:['stok','belanja','pakai']};
+var TABS={pj:['jamur','baglog','rekapPanen'],bh:['stok','belanja','pakai']};
 function readHash(){
   var p=location.hash.replace(/^#\/?/,'').split('/'),v=p[0];
   if(!VIEWS[v]||(v==='st'&&!isAdmin()))v='dash';
