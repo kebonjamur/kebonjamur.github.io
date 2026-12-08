@@ -5,7 +5,12 @@
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <meta name="theme-color" content="#14231C">
 <link rel="icon" type="image/png" href="logojamur.png">
-<link rel="apple-touch-icon" href="logojamur.png">
+<link rel="manifest" href="manifest.json">
+<link rel="apple-touch-icon" href="icon-192.png">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="Jamur Tiram">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
 <link rel="preload" href="logojamur.png" as="image">
 <script src="config.js"></script>
 <title>Manajemen Jamur Tiram</title>
@@ -178,6 +183,7 @@ box:'<rect x="3" y="4" width="18" height="4" rx="1"/><path d="M5 8v11a1 1 0 001 
 wallet:'<path d="M3 7a2 2 0 012-2h13v4"/><path d="M3 7v11a2 2 0 002 2h15a1 1 0 001-1v-9a1 1 0 00-1-1H5a2 2 0 01-2-2z"/><circle cx="16.5" cy="14.5" r="1.2"/>',
 report:'<path d="M14 3H6a1 1 0 00-1 1v16a1 1 0 001 1h12a1 1 0 001-1V8z"/><path d="M14 3v5h5M9 17v-3M12 17v-5M15 17v-2"/>',
 gear:'<circle cx="12" cy="12" r="3"/><path d="M12 2v3M12 19v3M2 12h3M19 12h3M4.9 4.9l2.1 2.1M17 17l2.1 2.1M4.9 19.1L7 17M17 7l2.1-2.1"/>',
+finger:'<path d="M12 11c0 3.5-.5 6-2 8M8 8a4 4 0 018 0c0 2 0 4-.7 6.5M5 10a7 7 0 0114 0c0 2.2-.2 4-.6 5.7M4 14c.3 2 .1 4-.8 6M16 20c.5-1.5.8-3 1-4.5"/>',
 user:'<circle cx="12" cy="8" r="4"/><path d="M4 21a8 8 0 0116 0"/>',
 out:'<path d="M9 21H5a2 2 0 01-2-2V5a2 2 0 012-2h4M16 17l5-5-5-5M21 12H9"/>',
 plus:'<path d="M12 5v14M5 12h14"/>',
@@ -238,11 +244,60 @@ function inMon(key,rows){var m=ST.mon[key]===undefined?thisMonth():ST.mon[key];r
 function sumOf(a,k){return a.reduce(function(s,r){return s+(Number(r[k])||0)},0)}
 function dlFile(name,mime,content){var a=document.createElement('a');a.href=URL.createObjectURL(new Blob([content],{type:mime}));a.download=name;document.body.appendChild(a);a.click();setTimeout(function(){a.remove()},500)}
 
+/* ===== Ponsel: instal aplikasi (PWA) & login sidik jari (WebAuthn) ===== */
+var FP_OK=false,deferredInstall=null;
+function isIOS(){return /iPhone|iPad|iPod/i.test(navigator.userAgent)||(navigator.maxTouchPoints>1&&/Mac/i.test(navigator.platform))}
+function isPhone(){return /Android|iPhone|iPad|iPod/i.test(navigator.userAgent)||isIOS()}
+function isStandalone(){return (window.matchMedia&&matchMedia('(display-mode: standalone)').matches)||navigator.standalone===true}
+function canInstallUI(){return isPhone()&&!isStandalone()}
+window.addEventListener('beforeinstallprompt',function(e){e.preventDefault();deferredInstall=e});
+window.addEventListener('appinstalled',function(){deferredInstall=null;toast('Aplikasi terpasang')});
+async function pwaInstall(){
+  if(deferredInstall){deferredInstall.prompt();try{await deferredInstall.userChoice}catch(e){}deferredInstall=null;return}
+  openModal('Instal aplikasi','<p>'+(isIOS()?'Buka halaman ini di <b>Safari</b>, ketuk tombol <b>Bagikan</b>, lalu pilih <b>Tambah ke Layar Utama</b>.':'Buka menu browser (titik tiga di kanan atas), lalu pilih <b>Instal aplikasi</b> atau <b>Tambahkan ke layar utama</b>.')+'</p>','<button class="btn pri" onclick="closeModal()">Mengerti</button>');
+}
+async function fpCheck(){try{FP_OK=!!(isPhone()&&window.isSecureContext&&window.PublicKeyCredential&&await PublicKeyCredential.isUserVerifyingPlatformAuthenticatorAvailable())}catch(e){FP_OK=false}}
+function rnd(n){return crypto.getRandomValues(new Uint8Array(n))}
+function b64u(buf){var s='',b=new Uint8Array(buf);for(var i=0;i<b.length;i++)s+=String.fromCharCode(b[i]);return btoa(s).replace(/\+/g,'-').replace(/\//g,'_').replace(/=+$/,'')}
+function ub64(t){t=t.replace(/-/g,'+').replace(/_/g,'/');while(t.length%4)t+='=';var s=atob(t),b=new Uint8Array(s.length);for(var i=0;i<s.length;i++)b[i]=s.charCodeAt(i);return b}
+function fpData(){try{return JSON.parse(load('fp')||'null')}catch(e){return null}}
+function fpBtn(){return (FP_OK&&fpData())?'<button class="btn pri" style="width:100%;margin-bottom:10px" onclick="fpLogin()">'+I('finger')+' Masuk dengan sidik jari</button><p class="note" style="text-align:center;margin:0 0 12px">atau dengan password</p>':''}
+async function fpLogin(){
+  var d=fpData();if(!d)return;
+  try{await navigator.credentials.get({publicKey:{challenge:rnd(32),allowCredentials:[{type:'public-key',id:ub64(d.id)}],userVerification:'required',rpId:location.hostname,timeout:60000}})}
+  catch(e){return toast('Sidik jari dibatalkan atau tidak cocok.',true)}
+  splash(true,'Masuk dan memuat data…');var t0=Date.now();
+  try{
+    var r=await api('loginDevice',{t:d.dt});ST.token=r.token;save('tk',r.token);
+    var w=700-(Date.now()-t0);if(w>0)await delay(w);
+    closeModal(function(){history.replaceState(null,'','#/dash');ST.view='dash';renderShell();splash(false)});
+  }catch(e){splash(false);if(/tidak berlaku/.test(e.message))save('fp',null);toast(e.message,true);openLogin()}
+}
+async function fpEnable(){
+  try{
+    var cred=await navigator.credentials.create({publicKey:{challenge:rnd(32),rp:{name:(ST.cfg&&ST.cfg.judul)||'Aplikasi',id:location.hostname},user:{id:rnd(16),name:ST.user.u,displayName:ST.user.n},pubKeyCredParams:[{type:'public-key',alg:-7},{type:'public-key',alg:-257}],authenticatorSelection:{authenticatorAttachment:'platform',userVerification:'required',residentKey:'preferred'},attestation:'none',timeout:60000}});
+    var r=await api('enableDevice');
+    save('fp',JSON.stringify({id:b64u(cred.rawId),dt:r.deviceToken,u:ST.user.u}));
+    toast('Login sidik jari aktif di ponsel ini');devModal();
+  }catch(e){toast(e&&e.name==='NotAllowedError'?'Dibatalkan.':(e.message||'Gagal mengaktifkan sidik jari'),true)}
+}
+function fpDisable(){var d=fpData();if(d)api('disableDevice',{deviceToken:d.dt}).catch(function(){});save('fp',null);toast('Login sidik jari dinonaktifkan');devModal()}
+function devModal(){
+  var d=fpData(),body='<h3 style="margin:0 0 6px">Aplikasi di ponsel</h3>'+(isStandalone()?'<p class="note">Aplikasi sudah terpasang di ponsel ini.</p>':'<p class="note">Pasang di layar utama agar terbuka seperti aplikasi biasa.</p><button class="btn" onclick="pwaInstall()">'+I('dl')+' Instal aplikasi</button>');
+  body+='<h3 style="margin:18px 0 6px">Login sidik jari</h3>';
+  if(!FP_OK)body+='<p class="note">Tidak tersedia: ponsel atau browser ini belum mendukung, atau kunci layar/sidik jari belum diaktifkan.</p>';
+  else if(d)body+='<p class="note">Aktif untuk pengguna <b>'+esc(d.u)+'</b> di ponsel ini. Sidik jari hanya dipakai untuk membuka kunci di ponsel, tidak dikirim ke server.</p><button class="btn warn" onclick="fpDisable()">Nonaktifkan</button>';
+  else body+='<p class="note">Masuk tanpa mengetik password, cukup dengan sidik jari ponsel. Login dengan password tetap bisa dipakai.</p><button class="btn pri" onclick="fpEnable()">'+I('finger')+' Aktifkan sidik jari</button>';
+  openModal('Ponsel',body,'<button class="btn" onclick="closeModal()">Tutup</button>');
+}
+
 /* ===== Boot & Auth ===== */
 function brand(s){return (s.logo?'<img src="'+s.logo+'" alt="Logo">':'<img src="logojamur.png" alt="Logo" onerror="this.style.display=\'none\'">')+'<div style="min-width:0"><b>'+esc(s.judul)+'</b><small>'+esc(s.subjudul||'')+'</small></div>'}
 async function boot(){
   splash(true,'Memuat data…');
+  if('serviceWorker' in navigator&&location.protocol==='https:')navigator.serviceWorker.register('sw.js').catch(function(){});
   try{
+    await fpCheck();
     ST.token=load('tk');var ok=false,t0=Date.now();
     if(ST.token){try{await api('me');ok=true}catch(e){if(/terhubung|valid/.test(e.message))throw e;ST.token=null;save('tk',null)}}
     if(!ok){ST.token=null;ST.user=null;ST.pub=await api('publicInfo')}
@@ -255,12 +310,12 @@ async function boot(){
 function refreshAll(){act(api('me'),'Data diperbarui',function(){go(ST.view)})}
 function renderPublic(){
   var s=ST.pub.set;
-  $('#app').innerHTML='<header class="top"><div class="brand">'+brand(s)+'</div><button class="btn pri" onclick="openLogin()">'+I('user')+' Login</button></header>'+
+  $('#app').innerHTML='<header class="top"><div class="brand">'+brand(s)+'</div><div style="display:flex;gap:8px">'+(canInstallUI()?'<button class="btn sm" onclick="pwaInstall()">'+I('dl')+' Instal</button>':'')+'<button class="btn pri" onclick="openLogin()">'+I('user')+' Login</button></div></header>'+
   '<section class="banner" style="'+(s.banner?'background-image:linear-gradient(90deg,rgba(20,35,28,.8),rgba(20,35,28,.2)),url(&quot;'+s.banner+'&quot;)':'')+'"><div><h1>'+esc(s.judul)+'</h1><p>'+esc(s.banner_teks)+'</p></div></section>'+
   '<main class="wrap">'+dashHtml(ST.pub.dash)+'</main><footer>'+esc([s.alamat,s.telepon].filter(Boolean).join(' · '))+'</footer>';
 }
 function openLogin(){
-  openModal('Login','<div class="frm" style="grid-template-columns:1fr">'+fld('Username','u','',{attr:'autocomplete="username" autofocus'})+fld('Password','p','',{type:'password',attr:'autocomplete="current-password"'})+'</div><p class="note" id="lerr" style="color:var(--bata)"></p>','<button class="btn" onclick="closeModal()">Batal</button><button class="btn pri" id="lbtn" onclick="doLogin()">Masuk</button>');
+  openModal('Login',fpBtn()+'<div class="frm" style="grid-template-columns:1fr">'+fld('Username','u','',{attr:'autocomplete="username" autofocus'})+fld('Password','p','',{type:'password',attr:'autocomplete="current-password"'})+'</div><p class="note" id="lerr" style="color:var(--bata)"></p>','<button class="btn" onclick="closeModal()">Batal</button><button class="btn pri" id="lbtn" onclick="doLogin()">Masuk</button>');
   $('#mbody').addEventListener('keydown',function(e){if(e.key==='Enter')doLogin()});
 }
 async function doLogin(){
@@ -269,7 +324,7 @@ async function doLogin(){
   try{
     var r=await api('login',{u:d.u,p:d.p});ST.token=r.token;save('tk',r.token);
     var w=700-(Date.now()-t0);if(w>0)await delay(w);
-    closeModal(function(){history.replaceState(null,'','#/dash');ST.view='dash';renderShell();splash(false)});
+    closeModal(function(){history.replaceState(null,'','#/dash');ST.view='dash';renderShell();splash(false);if(FP_OK&&!fpData()&&!load('fpAsk')){save('fpAsk','1');setTimeout(devModal,900)}});
   }catch(e){splash(false);$('#lerr').textContent=e.message;$('#lbtn').disabled=false}
 }
 function doLogout(silent){
@@ -284,7 +339,7 @@ function renderShell(){
   var s=ST.cfg,nav=[['dash','Dashboard','dash'],['pj','Penjualan','sale'],['bg','Baglog','bag'],['bh','Bahan Baku','box'],['op','Operasional','wallet'],['lp','Laporan','report']];
   if(isAdmin())nav.push(['st','Pengaturan','gear']);
   document.title=s.judul;
-  $('#app').innerHTML='<header class="top"><div class="brand">'+brand(s)+'</div><div class="userbox"><span>'+esc(ST.user.n)+'<br><small style="opacity:.7">'+(isAdmin()?'Admin':'Staf')+'</small></span> <button class="btn sm" onclick="refreshAll()" title="Muat ulang data" aria-label="Muat ulang data">'+I('refresh')+'</button><button class="btn sm" onclick="pwModal()" title="Ganti password" aria-label="Ganti password">'+I('user')+'</button><button class="btn sm" onclick="doLogout()">'+I('out')+' Keluar</button></div></header>'+
+  $('#app').innerHTML='<header class="top"><div class="brand">'+brand(s)+'</div><div class="userbox"><span>'+esc(ST.user.n)+'<br><small style="opacity:.7">'+(isAdmin()?'Admin':'Staf')+'</small></span> '+(isPhone()?'<button class="btn sm" onclick="devModal()" title="Instal aplikasi &amp; sidik jari" aria-label="Instal aplikasi dan sidik jari">'+I('finger')+'</button>':'')+'<button class="btn sm" onclick="refreshAll()" title="Muat ulang data" aria-label="Muat ulang data">'+I('refresh')+'</button><button class="btn sm" onclick="pwModal()" title="Ganti password" aria-label="Ganti password">'+I('user')+'</button><button class="btn sm" onclick="doLogout()">'+I('out')+' Keluar</button></div></header>'+
   '<nav class="nav" aria-label="Menu utama">'+nav.map(function(n){return '<button data-v="'+n[0]+'" onclick="nav(\''+n[0]+'\')">'+I(n[2])+n[1]+'</button>'}).join('')+'</nav><main class="wrap" id="view"></main>';
   readHash();go(ST.view);
 }
