@@ -381,7 +381,7 @@ VIEWS.dash=async function(){$('#view').innerHTML=dashHtml(DB.dash)};
 
 /* ===== Penjualan (jamur tiram & baglog) dan Panen ===== */
 var JAMUR=[['Tiram putih ecer','harga_tiram_putih_ecer'],['Tiram coklat ecer','harga_tiram_coklat_ecer'],['Tiram putih pengepul','harga_tiram_putih_pengepul'],['Tiram coklat pengepul','harga_tiram_coklat_pengepul']];
-ST.sel={};ST.mode={jamur:'pembeli',baglog:'pembeli'};
+ST.sel={};ST.open={};ST.mode={jamur:'pembeli',baglog:'pembeli'};
 function isBaglog(r){return r.Produk==='Baglog'}
 function isLunas(r){return r.Status==='Lunas'}
 function hargaCfg(k){var v=+(ST.cfg&&ST.cfg[k])||0;return v>0?v:''}
@@ -421,8 +421,10 @@ function pjRekap(kind){
   else{
     var m={},names=[];rows.forEach(function(r){if(!m[r.Pelanggan]){m[r.Pelanggan]=[];names.push(r.Pelanggan)}m[r.Pelanggan].push(r)});
     names.sort(function(a,b){return a.localeCompare(b)});
-    h+=names.map(function(n,gi){var g=m[n],t=sumOf(g,'Subtotal'),bl=t-sumOf(g.filter(isLunas),'Subtotal');
-      return '<div class="card" style="margin-bottom:12px"><div class="row" style="margin:0 0 8px"><div><b style="font-size:16px">'+esc(n)+'</b><div class="note">'+g.length+' transaksi · Total '+rp(t)+' · Belum lunas '+rp(bl)+'</div></div><label class="noprint" style="display:flex;gap:6px;align-items:center;font-size:13px"><input type="checkbox" aria-label="Pilih semua" onchange="pjSelGroup(this,\''+gi+'\')"> Pilih semua</label></div>'+pjTable(g,false,!bg,gi)+'</div>'}).join('');
+    ST.cache.pjn=names;ST.cache.pjk=kind;
+    h+=names.map(function(n,gi){var g=m[n],t=sumOf(g,'Subtotal'),bl=t-sumOf(g.filter(isLunas),'Subtotal'),op=!!ST.open[kind+'|'+n]||g.some(function(r){return ST.sel[r.ID]});
+      return '<div class="card" style="margin-bottom:10px;padding:0"><div class="row" style="margin:0;padding:12px 14px;cursor:pointer" role="button" tabindex="0" aria-expanded="'+op+'" onclick="pjToggle('+gi+')" onkeydown="if(event.key===\'Enter\')pjToggle('+gi+')"><div><b style="font-size:16px">'+esc(n)+'</b><div class="note">'+g.length+' transaksi · Total '+rp(t)+' · Belum lunas '+rp(bl)+'</div></div><div class="grp noprint" style="align-items:center"><button class="btn sm pri" onclick="event.stopPropagation();pjAdd('+gi+')">'+I('plus')+' Tambah</button><span id="pgc'+gi+'" style="font-size:18px;width:20px;text-align:center">'+(op?'▾':'▸')+'</span></div></div>'+
+      '<div id="pg'+gi+'" style="padding:0 14px 14px;'+(op?'':'display:none')+'"><label class="noprint" style="display:flex;gap:6px;align-items:center;font-size:13px;margin-bottom:8px"><input type="checkbox" aria-label="Pilih semua" onchange="pjSelGroup(this,\''+gi+'\')"> Pilih semua</label>'+pjTable(g,false,!bg,gi)+'</div></div>'}).join('');
   }
   h+='<div id="pjBar" class="row noprint" style="display:none"><b class="cnt"></b><div class="grp"><button class="btn" onclick="pjClear()">Batal</button><button class="btn" onclick="pjBulkLunas()">Tandai lunas</button><button class="btn pri" onclick="pjNota()">'+I('img')+' Buat nota</button></div></div><div style="height:70px"></div>';
   return h;
@@ -431,6 +433,12 @@ function selRows(){return (ST.cache.pjr||[]).filter(function(r){return ST.sel[r.
 function updBar(){var b=$('#pjBar');if(!b)return;var s=selRows();if(!s.length){b.style.display='none';return}b.style.display='';b.querySelector('.cnt').textContent=s.length+' dipilih · '+rp(sumOf(s,'Subtotal'))}
 function pjSel(el){if(el.checked)ST.sel[el.dataset.id]=1;else delete ST.sel[el.dataset.id];updBar()}
 function pjSelGroup(el,g){document.querySelectorAll('input[data-g="'+g+'"]:not(:disabled)').forEach(function(c){c.checked=el.checked;if(el.checked)ST.sel[c.dataset.id]=1;else delete ST.sel[c.dataset.id]});updBar()}
+function pjToggle(gi){
+  var b=$('#pg'+gi),n=ST.cache.pjn[gi];if(!b)return;
+  var open=b.style.display==='none';b.style.display=open?'':'none';$('#pgc'+gi).textContent=open?'▾':'▸';
+  ST.open[ST.cache.pjk+'|'+n]=open;
+}
+function pjAdd(gi){pjModal(ST.cache.pjk,ST.cache.pjn[gi])}
 function pjClear(){ST.sel={};go('pj')}
 function keepScroll(){var y=window.scrollY;return function(){return go('pj').then(function(){window.scrollTo(0,y)})}}
 function pjLunas(id,on){act(api('setLunasIds',{ids:[id],status:on?'Lunas':'Belum Lunas'}),null,keepScroll())}
@@ -442,20 +450,24 @@ function pjNota(){
 }
 function delPj(id){if(confirm('Hapus data penjualan ini?'))act(api('deletePenjualan',{id:id}),'Penjualan dihapus',keepScroll())}
 function showNotaNo(no){var rows=DB.penjualan.filter(function(r){return r.NoNota===no}).sort(function(a,b){return a.Tanggal<b.Tanggal?-1:1});if(rows.length)showNota(rows)}
-function pjModal(kind){
-  var bg=kind==='baglog',seen={},buyers=[];
+function pjModal(kind,buyer){
+  var bg=kind==='baglog',seen={},buyers=[],last=null;
   DB.penjualan.forEach(function(r){if(r.Pelanggan&&!seen[r.Pelanggan]){seen[r.Pelanggan]=1;buyers.push(r.Pelanggan)}});
   buyers.sort(function(a,b){return a.localeCompare(b)});
-  var h0=bg?hargaCfg('harga_baglog'):hargaCfg(JAMUR[0][1]);
+  if(buyer)DB.penjualan.forEach(function(r){if(r.Pelanggan===buyer&&isBaglog(r)===bg&&(!last||r.Tanggal>=last.Tanggal))last=r});
+  var jenis=JAMUR[0][0],h0=bg?hargaCfg('harga_baglog'):hargaCfg(JAMUR[0][1]),q0='';
+  if(last){q0=last.Qty;h0=last.Harga;if(!bg&&JAMUR.some(function(j){return j[0]===last.Produk}))jenis=last.Produk}
   openModal(bg?'Penjualan baglog baru':'Penjualan jamur tiram baru','<div class="frm" id="pjf"><input type="hidden" name="kind" value="'+kind+'">'+
     fld('Tanggal','tanggal',today(),{type:'date'})+
-    '<label class="f"><span>Pembeli</span><input name="pelanggan" list="dlPel" autocomplete="off" placeholder="Nama pembeli"><datalist id="dlPel">'+buyers.map(function(b){return '<option value="'+esc(b)+'">'}).join('')+'</datalist></label>'+
-    (bg?'':fld('Jenis jamur','produk',JAMUR[0][0],{type:'select',opts:JAMUR.map(function(j){return j[0]}),attr:'onchange="pjHarga()"'}))+
-    fld('Jumlah ('+(bg?'pcs':'kg')+')','qty','',{type:'number',attr:'step="any" min="0" inputmode="decimal" oninput="pjCalc()"'})+
+    '<label class="f"><span>Pembeli</span><input name="pelanggan" list="dlPel" autocomplete="off" placeholder="Nama pembeli" value="'+esc(buyer||'')+'"><datalist id="dlPel">'+buyers.map(function(b){return '<option value="'+esc(b)+'">'}).join('')+'</datalist></label>'+
+    (bg?'':fld('Jenis jamur','produk',jenis,{type:'select',opts:JAMUR.map(function(j){return j[0]}),attr:'onchange="pjHarga()"'}))+
+    fld('Jumlah ('+(bg?'pcs':'kg')+')','qty',q0,{type:'number',attr:'step="any" min="0" inputmode="decimal" oninput="pjCalc()"'})+
     fld('Harga satuan (Rp)','harga',h0,{type:'number',attr:'min="0" inputmode="numeric" oninput="pjCalc()"'})+
     '<label class="f all" style="flex-direction:row;align-items:center;gap:8px"><input type="checkbox" name="lunas"><span>Sudah lunas</span></label>'+
     '<div class="all"><span class="note">Total</span><div style="font:700 24px \'Bricolage Grotesque\'" id="pjTot">Rp 0</div></div></div>',
     '<button class="btn" onclick="closeModal()">Batal</button><button class="btn pri" onclick="savePj()">Simpan</button>');
+  pjCalc();
+  if(last)$('#pjf').insertAdjacentHTML('afterbegin','<p class="note all" style="margin:0">Terisi dari penjualan terakhir '+esc(buyer)+' ('+fd(last.Tanggal)+'). Ubah bila perlu.</p>');
 }
 function pjHarga(){var s=$('#pjf [name=produk]'),j=JAMUR.filter(function(x){return x[0]===s.value})[0];if(j)$('#pjf [name=harga]').value=hargaCfg(j[1]);pjCalc()}
 function pjCalc(){var f=$('#pjf');if(!f)return;$('#pjTot').textContent=rp((+f.querySelector('[name=qty]').value||0)*(+f.querySelector('[name=harga]').value||0))}
