@@ -1,5 +1,5 @@
 /* Service worker: cache cangkang aplikasi; data (Apps Script) selalu dari jaringan */
-var C = 'kumbung-v1';
+var C = 'kumbung-v2';
 var SHELL = ['./', 'index.html', 'config.js', 'manifest.json', 'icon-192.png', 'icon-512.png'];
 self.addEventListener('install', function (e) {
   e.waitUntil(caches.open(C).then(function (c) {
