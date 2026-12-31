@@ -602,7 +602,7 @@ VIEWS.pg=async function(){
   monthBar('pg','<button class="btn pri" onclick="pgModal()">'+I('plus')+' Tambah pengeluaran</button>')+'<div class="chips"><div class="chip">Total<b>'+rp(sumOf(rows,'Jumlah'))+'</b></div>'+Object.keys(per).map(function(k){return '<div class="chip">'+esc(k)+'<b>'+rp(per[k])+'</b></div>'}).join('')+'</div>'+
   (rows.length?'<div class="tw"><table><thead><tr><th>Tanggal</th><th>Kategori</th><th>Keterangan</th><th class="n">Jumlah</th>'+(isAdmin()?'<th></th>':'')+'</tr></thead><tbody>'+rows.map(function(r){
     var info=[r.Qty>0?num(r.Qty,2)+' '+r.Satuan:'',r.Supplier,r.Catatan].filter(Boolean).join(' · ');
-    return '<tr><td>'+fd(r.Tanggal)+'</td><td>'+esc(r.Kategori)+'</td><td><div>'+esc(r.Keterangan||'-')+(info?'<br><small class="note">'+esc(info)+'</small>':'')+'</div></td><td class="n">'+rp(r.Jumlah)+'</td>'+(isAdmin()?'<td><button class="btn sm warn" aria-label="Hapus" onclick="delRow(\'Pengeluaran\',\''+esc(r.ID)+'\')">'+I('trash')+'</button></td>':'')+'</tr>'}).join('')+'</tbody></table></div>':'<div class="card empty">Belum ada pengeluaran pada periode ini.</div>');
+    return '<tr><td>'+fdh(r.Tanggal)+'</td><td>'+esc(r.Kategori)+'</td><td><div>'+esc(r.Keterangan||'-')+(info?'<br><small class="note">'+esc(info)+'</small>':'')+'</div></td><td class="n">'+rp(r.Jumlah)+'</td>'+(isAdmin()?'<td><button class="btn sm warn" aria-label="Hapus" onclick="delRow(\'Pengeluaran\',\''+esc(r.ID)+'\')">'+I('trash')+'</button></td>':'')+'</tr>'}).join('')+'</tbody></table></div>':'<div class="card empty">Belum ada pengeluaran pada periode ini.</div>');
 };
 function pgModal(){
   var nama=BAHAN.slice();
@@ -687,7 +687,7 @@ function lpDetil(kind){
   var rows=(jual?r.rowsJual:r.rowsKeluar).slice().sort(function(a,b){return a.Tanggal<b.Tanggal?-1:a.Tanggal>b.Tanggal?1:0});
   var th=jual?['Tanggal','Pembeli','Produk','Jumlah','Total','Status']:['Tanggal','Kategori','Keterangan','Total'];
   var body=rows.map(function(x){
-    var c=jual?[fdh(x.Tanggal),esc(x.Pelanggan),esc(x.Produk),num(x.Qty,2)+' '+esc(x.Satuan),rp(x.Subtotal),isLunas(x)?'Lunas':'Belum lunas']:[fd(x.Tanggal),esc(x.Kategori),esc(x.Keterangan||'-'),rp(x.Jumlah)];
+    var c=jual?[fdh(x.Tanggal),esc(x.Pelanggan),esc(x.Produk),num(x.Qty,2)+' '+esc(x.Satuan),rp(x.Subtotal),isLunas(x)?'Lunas':'Belum lunas']:[fdh(x.Tanggal),esc(x.Kategori),esc(x.Keterangan||'-'),rp(x.Jumlah)];
     return '<tr>'+c.map(function(v,i){return '<td data-label="'+th[i]+'">'+v+'</td>'}).join('')+'</tr>'}).join('');
   openModal('Detil '+(jual?'penjualan':'pengeluaran')+' '+lpNama(r.bulan),rows.length?'<div class="tw"><table><thead><tr>'+th.map(function(t){return '<th>'+t+'</th>'}).join('')+'</tr></thead><tbody>'+body+'</tbody></table></div>':'<p class="note">Belum ada data.</p>','<button class="btn" onclick="closeModal()">Tutup</button>',true);
 }
