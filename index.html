@@ -52,7 +52,7 @@ h3{font-size:16px;margin-bottom:10px}
 .userbox span{font-size:13px;opacity:.85;text-align:right;line-height:1.2}
 .nav{position:sticky;top:0;z-index:20;display:flex;gap:4px;overflow-x:auto;background:var(--kartu);border-bottom:1px solid var(--garis);padding:6px 14px}
 .nav button{display:flex;flex-direction:column;align-items:center;gap:2px;min-width:80px;padding:6px 10px;border:0;background:none;border-radius:10px;color:var(--muted);font:500 12px Figtree;cursor:pointer}
-.nav button svg{width:22px;height:22px}
+.nav button svg{width:28px;height:28px}
 .nav button:hover{background:var(--kabut)}
 .nav button.on{background:var(--lumut2);color:var(--aktif)}
 .wrap{max-width:1200px;margin:0 auto;padding:18px}
@@ -226,6 +226,7 @@ function pad2(n){return ('0'+n).slice(-2)}
 function today(){var d=new Date();return d.getFullYear()+'-'+pad2(d.getMonth()+1)+'-'+pad2(d.getDate())}
 function thisMonth(){return today().substring(0,7)}
 function fd(s){if(!s)return '-';var p=String(s).split('-');return p.length<3?s:(+p[2])+' '+BULAN[p[1]-1]+' '+p[0]}
+function fdh(s){var p=String(s||'').split('-');if(p.length<3)return fd(s);var d=new Date(+p[0],p[1]-1,+p[2]);return ['Minggu','Senin','Selasa','Rabu','Kamis','Jumat','Sabtu'][d.getDay()]+', '+(+p[2])+' '+['Januari','Februari','Maret','April','Mei','Juni','Juli','Agustus','September','Oktober','November','Desember'][p[1]-1]+' '+p[0]}
 function mlabel(m){var p=m.split('-');return BULAN[p[1]-1]+' '+p[0]}
 function save(k,v){try{v==null?localStorage.removeItem(k):localStorage.setItem(k,v)}catch(e){}}
 function load(k){try{return localStorage.getItem(k)}catch(e){return null}}
@@ -429,7 +430,7 @@ VIEWS.pj=async function(){
 function pjMode(kind,m){ST.mode[kind]=m;go('pj')}
 function pjTr(r,showP,showJ,gi){
   var id=esc(r.ID);
-  return '<tr><td><input type="checkbox" aria-label="Pilih untuk nota" data-id="'+id+'" data-g="'+gi+'" '+(r.NoNota?'disabled title="Sudah punya nota" ':'')+(ST.sel[r.ID]?'checked ':'')+'onchange="pjSel(this)"></td><td>'+fd(r.Tanggal)+'</td>'+
+  return '<tr><td><input type="checkbox" aria-label="Pilih untuk nota" data-id="'+id+'" data-g="'+gi+'" '+(r.NoNota?'disabled title="Sudah punya nota" ':'')+(ST.sel[r.ID]?'checked ':'')+'onchange="pjSel(this)"></td><td>'+fdh(r.Tanggal)+'</td>'+
   (showP?'<td>'+esc(r.Pelanggan)+'</td>':'')+(showJ?'<td>'+esc(r.Produk)+'</td>':'')+
   '<td class="n">'+num(r.Qty)+' '+esc(r.Satuan)+'</td><td class="n">'+rp(r.Harga)+'</td><td class="n">'+rp(r.Subtotal)+'</td>'+
   '<td>'+(r.NoNota?'<button class="btn sm" onclick="showNotaNo(\''+esc(r.NoNota)+'\')">'+esc(r.NoNota)+'</button>':'<span class="note">Belum ada</span>')+'</td>'+
@@ -686,7 +687,7 @@ function lpDetil(kind){
   var rows=(jual?r.rowsJual:r.rowsKeluar).slice().sort(function(a,b){return a.Tanggal<b.Tanggal?-1:a.Tanggal>b.Tanggal?1:0});
   var th=jual?['Tanggal','Pembeli','Produk','Jumlah','Total','Status']:['Tanggal','Kategori','Keterangan','Total'];
   var body=rows.map(function(x){
-    var c=jual?[fd(x.Tanggal),esc(x.Pelanggan),esc(x.Produk),num(x.Qty,2)+' '+esc(x.Satuan),rp(x.Subtotal),isLunas(x)?'Lunas':'Belum lunas']:[fd(x.Tanggal),esc(x.Kategori),esc(x.Keterangan||'-'),rp(x.Jumlah)];
+    var c=jual?[fdh(x.Tanggal),esc(x.Pelanggan),esc(x.Produk),num(x.Qty,2)+' '+esc(x.Satuan),rp(x.Subtotal),isLunas(x)?'Lunas':'Belum lunas']:[fd(x.Tanggal),esc(x.Kategori),esc(x.Keterangan||'-'),rp(x.Jumlah)];
     return '<tr>'+c.map(function(v,i){return '<td data-label="'+th[i]+'">'+v+'</td>'}).join('')+'</tr>'}).join('');
   openModal('Detil '+(jual?'penjualan':'pengeluaran')+' '+lpNama(r.bulan),rows.length?'<div class="tw"><table><thead><tr>'+th.map(function(t){return '<th>'+t+'</th>'}).join('')+'</tr></thead><tbody>'+body+'</tbody></table></div>':'<p class="note">Belum ada data.</p>','<button class="btn" onclick="closeModal()">Tutup</button>',true);
 }
